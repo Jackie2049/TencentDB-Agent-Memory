@@ -440,6 +440,28 @@ async function joinCodeKs(
   }
 }
 
+/** 并发限制版 map（保持 allSettled 语义）：KS 是单实例 HTTP 服务，资产多时
+ *  Promise.allSettled 的全量并发会把它打爆，限流后对调用方行为不变。 */
+const KS_FETCH_CONCURRENCY = 8;
+
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  fn: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    for (;;) {
+      const i = cursor++;
+      if (i >= items.length) break;
+      results[i] = await fn(items[i]!, i);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
 export async function joinKnowledgeAssetsWithKs(
   deps: PanelDeps,
   ctx: MetaCallContext,
@@ -448,7 +470,13 @@ export async function joinKnowledgeAssetsWithKs(
 ): Promise<KnowledgeAssetListItem[]> {
   const kc = deps.knowledgeClientFactory(ctx.instanceId);
   const joiner = assetType === ASSET_TYPE_WIKI ? joinWikiKs : joinCodeKs;
-  const settled = await Promise.allSettled(assets.map((a) => joiner(kc, a)));
+  const settled = await mapWithConcurrency(assets, KS_FETCH_CONCURRENCY, async (a) => {
+    try {
+      return { status: 'fulfilled' as const, value: await joiner(kc, a) };
+    } catch (reason) {
+      return { status: 'rejected' as const, reason };
+    }
+  });
   return settled.map((r, i) => {
     const meta = assets[i];
     if (r.status === 'fulfilled') return r.value;

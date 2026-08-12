@@ -172,7 +172,9 @@ verify_user_key() {
   [[ "$code" == "200" ]]
 }
 
-info "初始化 admin user（username=${MEMORY_CORE_ADMIN_USERNAME}, key 持久化 → $ADMIN_KEY_FILE）..."
+# 注意：变量必须用 ${} 包裹 —— 全角括号 ）(U+FF09) 会被 bash 当作变量名的
+# 一部分（set -u 下 $ADMIN_KEY_FILE）→ unbound variable，见上游 #906。
+info "初始化 admin user（username=${MEMORY_CORE_ADMIN_USERNAME}, key 持久化 → ${ADMIN_KEY_FILE}）..."
 
 # 生成随机 key（首次 init-admin 用；若之前有 file 就复用）
 if [[ -s "$ADMIN_KEY_FILE" ]]; then

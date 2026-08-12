@@ -889,6 +889,8 @@ export class TdaiGateway {
         // 并绑定到 agent。首次写入触发 create + bind；后续同 (team, agent) 走
         // MetadataService 的进程内 LRU 短路。
         getMetadataService: (instanceId) => this.ensureMetadataService(instanceId),
+        // /v2 搜索分数下限（recall.scoreThreshold，默认 0.3）
+        scoreThreshold: this.config.recall.scoreThreshold,
       };
 
       // Skill module deps — composed alongside V2RouterDeps so v2-router.ts

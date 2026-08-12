@@ -88,6 +88,8 @@ export async function executeConversationSearch(params: {
   limit: number;
   sessionKey?: string;
   filter?: IsolationFilter;
+  /** 分数下限（与 recall.scoreThreshold 同语义）。未传 = 不设下限（向后兼容）。 */
+  scoreThreshold?: number;
   vectorStore?: IMemoryStore;
   embeddingService?: EmbeddingService;
   logger?: Logger;
@@ -97,6 +99,7 @@ export async function executeConversationSearch(params: {
     limit,
     sessionKey: sessionFilter,
     filter: isolationFilter,
+    scoreThreshold,
     vectorStore,
     embeddingService,
     logger,
@@ -187,8 +190,13 @@ export async function executeConversationSearch(params: {
         const ftsResults = isolationFilter
           ? await vectorStore.searchL0Fts(ftsQuery, candidateK, isolationFilter)
           : await vectorStore.searchL0Fts(ftsQuery, candidateK);
-        logger?.debug?.(`${TAG} [hybrid-fts] FTS5 returned ${ftsResults.length} candidates`);
-        return ftsResults.map((r) => ({
+        const ftsFiltered = scoreThreshold === undefined
+          ? ftsResults
+          : ftsResults.filter((r) => r.score >= scoreThreshold);
+        logger?.debug?.(
+          `${TAG} [hybrid-fts] FTS5 returned ${ftsResults.length} candidates → ${ftsFiltered.length} above threshold`,
+        );
+        return ftsFiltered.map((r) => ({
           id: r.record_id,
           session_key: r.session_key,
           role: r.role,
@@ -216,8 +224,14 @@ export async function executeConversationSearch(params: {
         const vecResults: L0SearchResult[] = isolationFilter
           ? await vectorStore.searchL0Vector(queryEmbedding, candidateK, query, isolationFilter)
           : await vectorStore.searchL0Vector(queryEmbedding, candidateK, query);
-        logger?.debug?.(`${TAG} [hybrid-vec] Vector search returned ${vecResults.length} candidates`);
-        return vecResults.map((r) => ({
+        // 与 auto-recall searchByEmbedding 一致：低于 scoreThreshold 的结果直接丢弃。
+        const vecFiltered = scoreThreshold === undefined
+          ? vecResults
+          : vecResults.filter((r) => r.score >= scoreThreshold);
+        logger?.debug?.(
+          `${TAG} [hybrid-vec] Vector search returned ${vecResults.length} candidates → ${vecFiltered.length} above threshold`,
+        );
+        return vecFiltered.map((r) => ({
           id: r.record_id,
           session_key: r.session_key,
           session_id: r.session_id,

@@ -639,7 +639,7 @@ async function searchHybrid(
   userText: string,
   _pluginDataDir: string,
   maxResults: number,
-  _threshold: number,
+  threshold: number,
   vectorStore: IMemoryStore,
   embeddingService: EmbeddingService,
   logger?: Logger,
@@ -658,10 +658,15 @@ async function searchHybrid(
           const ftsQuery = buildFtsQuery(userText);
           if (ftsQuery) {
             const ftsResults = await vectorStore.searchL1Fts(ftsQuery, candidateK);
-            if (ftsResults.length > 0) {
-              logger?.debug?.(`${TAG} [hybrid-keyword-fts] FTS5 found ${ftsResults.length} candidates`);
+            // scoreThreshold 在 FTS 分支同样生效（上游 #902：默认 hybrid 策略
+            // 下阈值此前完全不生效）
+            const ftsFiltered = ftsResults.filter((r) => r.score >= threshold);
+            if (ftsFiltered.length > 0) {
+              logger?.debug?.(
+                `${TAG} [hybrid-keyword-fts] FTS5 found ${ftsResults.length} candidates → ${ftsFiltered.length} above threshold`,
+              );
               // Convert FtsSearchResult to ScoredRecord for RRF merge
-              const records = ftsResults.map((r): ScoredRecord => ({
+              const records = ftsFiltered.map((r): ScoredRecord => ({
                 record: {
                   id: r.record_id,
                   content: r.content,
@@ -700,8 +705,12 @@ async function searchHybrid(
           `${TAG} [hybrid-embedding] Embedding OK, dims=${queryEmbedding.length}, searching top-${candidateK}...`,
         );
         const results = await vectorStore.searchL1Vector(queryEmbedding, candidateK, userText);
-        logger?.debug?.(`${TAG} [hybrid-embedding] Got ${results.length} candidates`);
-        return { results, ms: performance.now() - tStart };
+        // 与 searchByEmbedding 一致：低于阈值的结果（无相关内容的 top-k）丢弃
+        const filtered = results.filter((r) => r.score >= threshold);
+        logger?.debug?.(
+          `${TAG} [hybrid-embedding] Got ${results.length} candidates → ${filtered.length} above threshold`,
+        );
+        return { results: filtered, ms: performance.now() - tStart };
       } catch (err) {
         logger?.warn?.(`${TAG} Hybrid: embedding part failed: ${err instanceof Error ? err.message : String(err)}`);
         return { results: [] as L1SearchResult[], ms: performance.now() - tStart };

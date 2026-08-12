@@ -23,13 +23,25 @@ export function generateUserKey(): string {
 }
 
 const PASSWORD_CHARSET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_";
+const PASSWORD_CHARSET_LEN = PASSWORD_CHARSET.length; // 63
 
-/** 生成随机密码（默认 12 位，字符集：大小写字母、数字、下划线）。 */
+// 拒绝采样阈值：256 / 63 向下取整 * 63 = 252。字节值 252..255 丢弃，
+// 避免 `byte % 63` 对前 4 个字符的模偏差（同 utils/short-id.ts 方案）。
+const PASSWORD_REJECTION_THRESHOLD = 252;
+
+/** 生成随机密码（默认 12 位，字符集：大小写字母、数字、下划线，CSPRNG 无偏差）。 */
 export function generatePassword(length = 12): string {
-  const bytes = randomBytes(length);
   let out = "";
-  for (let i = 0; i < length; i++) {
-    out += PASSWORD_CHARSET[bytes[i]! % PASSWORD_CHARSET.length];
+  while (out.length < length) {
+    const remaining = length - out.length;
+    const need = Math.max(8, Math.ceil((remaining * 256) / PASSWORD_REJECTION_THRESHOLD) + 4);
+    const buf = randomBytes(need);
+    for (let i = 0; i < buf.length && out.length < length; i++) {
+      const b = buf[i];
+      if (b < PASSWORD_REJECTION_THRESHOLD) {
+        out += PASSWORD_CHARSET[b % PASSWORD_CHARSET_LEN];
+      }
+    }
   }
   return out;
 }

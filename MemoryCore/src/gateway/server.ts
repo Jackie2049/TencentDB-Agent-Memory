@@ -1852,7 +1852,11 @@ export class TdaiGateway {
 
     const maxResourceSize = this.core.getResolvedSkillConfig()?.resources.maxResourceSizeBytes ?? 5_000_000;
     const { SkillResourceStore } = await import("../core/skill/skill-resource-store.js");
-    const skillResources = new SkillResourceStore({ storage, maxResourceSizeBytes: maxResourceSize });
+    const skillResources = new SkillResourceStore({
+      storage,
+      maxResourceSizeBytes: maxResourceSize,
+      allowExecutable: this.core.getResolvedSkillConfig()?.resources.allowExecutable,
+    });
 
     const { SkillVersioning } = await import("../core/skill/skill-versioning.js");
     const quotaMgr = this.quotaManager;

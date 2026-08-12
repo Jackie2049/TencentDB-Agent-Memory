@@ -569,6 +569,12 @@ export interface AuthConfig {
   url: string;
   /** Request timeout in ms. Default: 5000. */
   timeoutMs: number;
+  /**
+   * Bearer token for calling the auth service itself. Required when the
+   * gateway protects its API with a key (e.g. MEMORY_CORE_GATEWAY_API_KEY);
+   * previously the verify call was sent unauthenticated and failed.
+   */
+  apiKey?: string;
 }
 
 /**

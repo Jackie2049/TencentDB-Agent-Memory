@@ -521,37 +521,52 @@ export function parseArgv(argv: string[]): CliOverrides {
   const overrides: CliOverrides = {};
   const args = argv.slice(2);
 
+  // 读取带值 flag 的下一个参数；缺失或下个参数是另一个 flag 时 fail-fast。
+  // 之前 `--port` 作为最后一个参数时 next=undefined，覆盖值被静默设为 undefined。
+  const requireValue = (flag: string, i: number): string => {
+    const n = args[i + 1];
+    if (n === undefined || n.startsWith("--")) {
+      throw new Error(`parseArgv: ${flag} requires a value`);
+    }
+    return n;
+  };
+
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
-    const next = args[i + 1];
 
     switch (arg) {
       case "--config":
-        overrides.configFile = next;
+        overrides.configFile = requireValue("--config", i);
         i++;
         break;
       case "--host":
-        overrides.host = next;
+        overrides.host = requireValue("--host", i);
         i++;
         break;
-      case "--port":
-        overrides.port = Number(next);
+      case "--port": {
+        const raw = requireValue("--port", i);
+        const port = Number(raw);
+        if (!Number.isFinite(port) || port <= 0 || !Number.isInteger(port)) {
+          throw new Error(`parseArgv: --port expects a positive integer, got "${raw}"`);
+        }
+        overrides.port = port;
         i++;
         break;
+      }
       case "--upstream":
-        overrides.upstreamUrl = next;
+        overrides.upstreamUrl = requireValue("--upstream", i);
         i++;
         break;
       case "--log-file":
-        overrides.logFile = next;
+        overrides.logFile = requireValue("--log-file", i);
         i++;
         break;
       case "--opik-url":
-        overrides.opikUrl = next;
+        overrides.opikUrl = requireValue("--opik-url", i);
         i++;
         break;
       case "--opik-api-key":
-        overrides.opikApiKey = next;
+        overrides.opikApiKey = requireValue("--opik-api-key", i);
         i++;
         break;
       case "--opik-enabled":

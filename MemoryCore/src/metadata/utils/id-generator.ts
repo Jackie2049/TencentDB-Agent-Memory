@@ -6,12 +6,17 @@
  *   - 关联关系表：UUID v4（`randomUUID()`）
  */
 
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 
 const CHARS = "abcdefghijklmnopqrstuvwxyz0123456789";
 const BASE = CHARS.length; // 36
 const TS_LEN = 4;
 const RAND_LEN = 6;
+
+// 拒绝采样阈值：256 / 36 向下取整 * 36 = 252。
+// 字节值 0..251 均匀映射到 36 个字符；252..255 丢弃，避免模偏差
+// （与 utils/short-id.ts 的 randomBase62 同一方案）。
+const REJECTION_THRESHOLD = 252;
 
 /** @deprecated v3.1 关联表改 UUID；保留常量供旧测试迁移参考。 */
 export const RELATION_ID_LEN = 36;
@@ -39,11 +44,19 @@ function encodeBase36(value: number, length: number): string {
   return out;
 }
 
-/** 生成 length 位随机 Base36 串。 */
+/** 生成 length 位随机 Base36 串（CSPRNG + 拒绝采样，无模偏差）。 */
 function randomBase36(length: number): string {
   let out = "";
-  for (let i = 0; i < length; i++) {
-    out += CHARS[Math.floor(Math.random() * BASE)];
+  while (out.length < length) {
+    const remaining = length - out.length;
+    const need = Math.max(8, Math.ceil((remaining * 256) / REJECTION_THRESHOLD) + 4);
+    const buf = randomBytes(need);
+    for (let i = 0; i < buf.length && out.length < length; i++) {
+      const b = buf[i];
+      if (b < REJECTION_THRESHOLD) {
+        out += CHARS[b % BASE];
+      }
+    }
   }
   return out;
 }

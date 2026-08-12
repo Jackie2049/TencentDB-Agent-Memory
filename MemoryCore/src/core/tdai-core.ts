@@ -153,6 +153,14 @@ export class TdaiCore {
   private instanceId?: string;
   private storage?: StorageAdapter;
 
+  /**
+   * 冷启动基准时刻（进程启动时固定一次）。
+   * pluginStartTimestamp 的契约是"插件注册时的冷启动时间"（auto-capture.ts 注释），
+   * 不是每次 capture 的当前时刻——用 Date.now() 会让同毫秒内到达的首轮消息被
+   * checkpoint 的严格 `>` 游标过滤全部丢弃（上游 #903：~48% 新会话丢首轮）。
+   */
+  private readonly coldStartMs: number = Date.now();
+
   // Lazy-initialized resources
   private vectorStore?: IMemoryStore;
   private embeddingService?: EmbeddingService;
@@ -423,7 +431,7 @@ export class TdaiCore {
       scheduler: this.scheduler,
       originalUserText: turn.userText,
       originalUserMessageCount: turn.originalUserMessageCount,
-      pluginStartTimestamp: turn.startedAt ?? Date.now(),
+      pluginStartTimestamp: turn.startedAt ?? this.coldStartMs,
       vectorStore: this.vectorStore,
       embeddingService: this.embeddingService,
       bgTaskRegistry: this.bgTasks,

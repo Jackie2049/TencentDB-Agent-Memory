@@ -46,6 +46,35 @@ interface BindingRaw {
 const KNOWLEDGE_ASSET_TYPES = [ASSET_TYPE_WIKI, ASSET_TYPE_CODE_GRAPH];
 const VALID_VISIBILITY = ['private', 'team', 'restricted', 'agent', 'task'];
 
+/**
+ * 分页拉全量 agent 绑定（上游 #928 根因）：
+ * list 默认 limit=20，而 set 是全量覆盖——allocate/unbind 若只拿前 20 条再 set，
+ * 第 21 条及以后的绑定会被静默删除。limit 上限 100，offset 翻页直到取完 total。
+ * 返回 null 表示任一分页调用失败（由调用方按原语义处理）。
+ */
+async function listAllBindings(
+  deps: PanelDeps,
+  ctx: ReturnType<typeof buildCtx>,
+  agentId: string,
+): Promise<BindingRaw[] | null> {
+  const PAGE_SIZE = 100;
+  const all: BindingRaw[] = [];
+  for (let offset = 0; ; offset += PAGE_SIZE) {
+    const env = await deps.metaKernel.invoke(
+      'agent-fixed-asset/list',
+      { agent_id: agentId, limit: PAGE_SIZE, offset },
+      ctx,
+    );
+    if (env.code !== 0) return null;
+    const items = extractListItems<BindingRaw>(env);
+    all.push(...items);
+    const total = (env.data as { total?: number } | null)?.total;
+    const done = total === undefined ? items.length < PAGE_SIZE : all.length >= total;
+    if (done) break;
+  }
+  return all;
+}
+
 export function registerKnowledgeAllocateRoutes(api: Hono, deps: PanelDeps): void {
   const mw = validatePanelMetaHeaders(deps);
 
@@ -85,9 +114,10 @@ export function registerKnowledgeAllocateRoutes(api: Hono, deps: PanelDeps): voi
     const agent = agentEnv.data as AgentRaw;
     if (agent.team_id !== teamId) return respondControlError(c, 400, 'AGENT_NOT_IN_TEAM');
 
-    const bindEnv = await deps.metaKernel.invoke('agent-fixed-asset/list', { agent_id: agentId }, ctx);
-    if (bindEnv.code !== 0) return respondEnvelope(c, bindEnv);
-    const bindings = extractListItems<BindingRaw>(bindEnv);
+    const bindings = await listAllBindings(deps, ctx, agentId);
+    if (bindings === null) {
+      return respondControlError(c, 502, 'AGENT_FIXED_ASSET_LIST_FAILED');
+    }
     if (bindings.some((b) => b.asset_id === knowledgeId)) {
       return respondControlError(c, 409, 'ALREADY_ALLOCATED');
     }
@@ -124,9 +154,10 @@ export function registerKnowledgeAllocateRoutes(api: Hono, deps: PanelDeps): voi
     if (!agent) return respondControlError(c, 404, 'AGENT_NOT_FOUND');
     if (agent.owner_user_id !== caller) return respondControlError(c, 403, 'NOT_YOUR_AGENT');
 
-    const bindEnv = await deps.metaKernel.invoke('agent-fixed-asset/list', { agent_id: agentId }, ctx);
-    if (bindEnv.code !== 0) return respondEnvelope(c, bindEnv);
-    const bindings = extractListItems<BindingRaw>(bindEnv);
+    const bindings = await listAllBindings(deps, ctx, agentId);
+    if (bindings === null) {
+      return respondControlError(c, 502, 'AGENT_FIXED_ASSET_LIST_FAILED');
+    }
     const remaining = bindings.filter((b) => b.asset_id !== knowledgeId);
     if (remaining.length === bindings.length) return respondControlError(c, 404, 'BINDING_NOT_FOUND');
 

@@ -299,51 +299,93 @@ export class TcvdbMemoryStore implements IMemoryStore {
     }
   }
 
+  /**
+   * Create the L1 collection (DISK_FLAT preferred, HNSW fallback).
+   * Extracted so the dbCreated path can retry it with backoff instead of a
+   * fixed sleep (createCollection is idempotent — describe-then-create).
+   */
+  private async _createL1Collection(): Promise<void> {
+    await this._createCollectionWithVectorFallback(
+      {
+        collection: this.l1Collection,
+        shardNum: 1,
+        replicaNum: 2,
+        description: "L1 结构化记忆",
+        embedding: {
+          status: "enabled",
+          field: "text",
+          vectorField: "vector",
+          model: this.embeddingModel,
+        },
+      },
+      [
+        { fieldName: "type",            fieldType: "string", indexType: "filter" },
+        { fieldName: "priority",        fieldType: "uint64", indexType: "filter" },
+        { fieldName: "scene_name",      fieldType: "string", indexType: "filter" },
+        { fieldName: "team_id",       fieldType: "string", indexType: "filter" },
+        { fieldName: "user_id",         fieldType: "string", indexType: "filter" },
+        { fieldName: "agent_id",        fieldType: "string", indexType: "filter" },
+        { fieldName: "session_key",     fieldType: "string", indexType: "filter" },
+        { fieldName: "session_id",      fieldType: "string", indexType: "filter" },
+        { fieldName: "task_id",         fieldType: "string", indexType: "filter" },
+        { fieldName: "version",         fieldType: "uint64", indexType: "filter" },
+        { fieldName: "timestamp_start", fieldType: "string", indexType: "filter" },
+        { fieldName: "timestamp_end",   fieldType: "string", indexType: "filter" },
+        { fieldName: "created_time_ms", fieldType: "uint64", indexType: "filter" },
+        { fieldName: "updated_time_ms", fieldType: "uint64", indexType: "filter" },
+        // memory_type: 预埋字段，区分同 agent 不同记忆类型。当前一律 "default"，读路径暂不消费
+        { fieldName: "memory_type",     fieldType: "string", indexType: "filter" },
+      ],
+    );
+  }
+
+  /**
+   * Retry an idempotent collection creation with fixed backoff.
+   * TCVDB needs a few seconds after database creation before it accepts
+   * collection operations; retrying (bounded, fails loudly) is strictly
+   * better than the former fixed 5s sleep — fast DBs skip the wait, slow
+   * DBs get a deterministic budget instead of proceeding blindly.
+   */
+  private async _retryCollectionCreation(
+    attempts: number,
+    delayMs: number,
+    fn: () => Promise<void>,
+  ): Promise<void> {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await fn();
+        return;
+      } catch (err) {
+        if (attempt >= attempts) {
+          this.logger?.warn?.(
+            `${TAG} Collection creation failed after ${attempts} attempts: ${err instanceof Error ? err.message : String(err)}`,
+          );
+          throw err;
+        }
+        this.logger?.debug?.(
+          `${TAG} Collection creation retry ${attempt}/${attempts} in ${delayMs}ms (error: ${err instanceof Error ? err.message : String(err)})`,
+        );
+        await new Promise((r) => setTimeout(r, delayMs));
+      }
+    }
+  }
+
   private async _initAsync(): Promise<void> {
     try {
       // Create database (idempotent — returns true if just created, false if already existed)
       const dbCreated = await this.client.createDatabase();
 
       if (dbCreated) {
-        // TCVDB requires ~3s after database creation before collections can be created.
-        // TODO: defer collection creation to first use to avoid blocking plugin startup.
-        this.logger?.debug?.(`${TAG} Waiting 5s for database to become ready...`);
-        await new Promise((r) => setTimeout(r, 5_000));
+        // TCVDB requires ~3s after database creation before collections can be
+        // created. Retry the first (L1) creation with backoff instead of a
+        // fixed 5s sleep — createCollection is idempotent, so retrying is safe
+        // and startup is no longer blocked for the full 5s when the DB is
+        // ready sooner. Budget: 10 attempts × 750ms ≈ 7.5s (plus the client's
+        // own internal retries). Fails loudly instead of proceeding silently.
+        await this._retryCollectionCreation(10, 750, () => this._createL1Collection());
+      } else {
+        await this._createL1Collection();
       }
-
-      // Create L1 collection (DISK_FLAT preferred, HNSW fallback)
-      await this._createCollectionWithVectorFallback(
-        {
-          collection: this.l1Collection,
-          shardNum: 1,
-          replicaNum: 2,
-          description: "L1 结构化记忆",
-          embedding: {
-            status: "enabled",
-            field: "text",
-            vectorField: "vector",
-            model: this.embeddingModel,
-          },
-        },
-        [
-          { fieldName: "type",            fieldType: "string", indexType: "filter" },
-          { fieldName: "priority",        fieldType: "uint64", indexType: "filter" },
-          { fieldName: "scene_name",      fieldType: "string", indexType: "filter" },
-          { fieldName: "team_id",       fieldType: "string", indexType: "filter" },
-          { fieldName: "user_id",         fieldType: "string", indexType: "filter" },
-          { fieldName: "agent_id",        fieldType: "string", indexType: "filter" },
-          { fieldName: "session_key",     fieldType: "string", indexType: "filter" },
-          { fieldName: "session_id",      fieldType: "string", indexType: "filter" },
-          { fieldName: "task_id",         fieldType: "string", indexType: "filter" },
-          { fieldName: "version",         fieldType: "uint64", indexType: "filter" },
-          { fieldName: "timestamp_start", fieldType: "string", indexType: "filter" },
-          { fieldName: "timestamp_end",   fieldType: "string", indexType: "filter" },
-          { fieldName: "created_time_ms", fieldType: "uint64", indexType: "filter" },
-          { fieldName: "updated_time_ms", fieldType: "uint64", indexType: "filter" },
-          // memory_type: 预埋字段，区分同 agent 不同记忆类型。当前一律 "default"，读路径暂不消费
-          { fieldName: "memory_type",     fieldType: "string", indexType: "filter" },
-        ],
-      );
 
       // Create L0 collection (DISK_FLAT preferred, HNSW fallback)
       await this._createCollectionWithVectorFallback(
@@ -585,7 +627,13 @@ export class TcvdbMemoryStore implements IMemoryStore {
       await this._ensureInit();
       if (this.degraded) return 0;
 
-      const docs = records.map((record) => {
+      // Batch-encode BM25 sparse vectors once instead of per-record inside the
+      // map loop (single encodeTexts call amortizes tokenizer/encoder overhead).
+      const allSparse = this.bm25Encoder
+        ? this.bm25Encoder.encodeTexts(records.map((r) => r.content))
+        : [];
+
+      const docs = records.map((record, i) => {
         const tsStr = record.timestamps[0] ?? "";
         const tsStart = record.timestamps.length > 0
           ? record.timestamps.reduce((a, b) => (a < b ? a : b)) : tsStr;
@@ -615,11 +663,9 @@ export class TcvdbMemoryStore implements IMemoryStore {
         };
         if (!this.embeddingEnabled) doc.vector = [1];
 
-        if (this.bm25Encoder) {
-          const sparse = this.bm25Encoder.encodeTexts([record.content]);
-          if (sparse.length > 0 && sparse[0].length > 0) {
-            doc.sparse_vector = sparse[0];
-          }
+        const sparse = allSparse[i];
+        if (sparse && sparse.length > 0) {
+          doc.sparse_vector = sparse;
         }
         return doc;
       });
@@ -992,7 +1038,13 @@ export class TcvdbMemoryStore implements IMemoryStore {
       await this._ensureInit();
       if (this.degraded) return 0;
 
-      const docs = records.map((record) => {
+      // Batch-encode BM25 sparse vectors once instead of per-record inside the
+      // map loop (single encodeTexts call amortizes tokenizer/encoder overhead).
+      const allSparse = this.bm25Encoder
+        ? this.bm25Encoder.encodeTexts(records.map((r) => r.messageText))
+        : [];
+
+      const docs = records.map((record, i) => {
         const doc: Record<string, unknown> = {
           id: record.id,
           message_text: record.messageText,
@@ -1008,11 +1060,9 @@ export class TcvdbMemoryStore implements IMemoryStore {
         };
         if (!this.embeddingEnabled) doc.vector = [1];
 
-        if (this.bm25Encoder) {
-          const sparse = this.bm25Encoder.encodeTexts([record.messageText]);
-          if (sparse.length > 0 && sparse[0].length > 0) {
-            doc.sparse_vector = sparse[0];
-          }
+        const sparse = allSparse[i];
+        if (sparse && sparse.length > 0) {
+          doc.sparse_vector = sparse;
         }
         return doc;
       });

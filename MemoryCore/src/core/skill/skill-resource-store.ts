@@ -17,7 +17,7 @@ const FILES_SUBDIR = "files";
 const DEFAULT_MAX_RESOURCE_SIZE_BYTES = 5_000_000;
 const DEFAULT_MAX_SKILL_TOTAL_BYTES = 50_000_000;
 
-export type ResourceErrorCode = "INVALID_PATH" | "RESOURCE_TOO_LARGE";
+export type ResourceErrorCode = "INVALID_PATH" | "RESOURCE_TOO_LARGE" | "EXECUTABLE_NOT_ALLOWED";
 
 export class SkillResourceError extends Error {
   constructor(public readonly code: ResourceErrorCode, message?: string) {
@@ -49,17 +49,24 @@ export interface SkillResourceStoreOptions {
   maxResourceSizeBytes?: number;
   /** 整 skill 资源总大小上限。默认 50 MB（设计 §3.5.1）。 */
   maxSkillTotalBytes?: number;
+  /**
+   * 是否允许写入可执行资源（is_executable=true）。
+   * 缺省 undefined = 不拦截（保持旧行为）；显式 false 时拒绝可执行资源写入。
+   */
+  allowExecutable?: boolean;
 }
 
 export class SkillResourceStore {
   private readonly storage: StorageAdapter;
   private readonly maxBytes: number;
   private readonly maxTotalBytes: number;
+  private readonly allowExecutable: boolean | undefined;
 
   constructor(opts: SkillResourceStoreOptions) {
     this.storage = opts.storage;
     this.maxBytes = opts.maxResourceSizeBytes ?? DEFAULT_MAX_RESOURCE_SIZE_BYTES;
     this.maxTotalBytes = opts.maxSkillTotalBytes ?? DEFAULT_MAX_SKILL_TOTAL_BYTES;
+    this.allowExecutable = opts.allowExecutable;
   }
 
   /** 整 skill 总字节数上限（外部用于聚合校验前查阅）。 */
@@ -116,6 +123,13 @@ export class SkillResourceStore {
     const key = this.fileKey(skillId, version, payload.path);
     const mime = payload.mime_type ?? guessMime(payload.path);
     const isExec = payload.is_executable ?? false;
+    // allowExecutable=false 时拒绝可执行资源写入（安全开关，见 SkillConfig resources.allowExecutable）
+    if (isExec && this.allowExecutable === false) {
+      throw new SkillResourceError(
+        "EXECUTABLE_NOT_ALLOWED",
+        `${payload.path} is executable but allowExecutable is false`,
+      );
+    }
     // 用 backend.putObject 直接写以保留 metadata（is_executable）
     await this.storage.getBackend().putObject(key, buf, {
       contentType: mime,

@@ -886,6 +886,7 @@ export class TdaiCore {
       const skillResources = new SkillResourceStore({
         storage: this.storage,
         maxResourceSizeBytes: resolved.resources.maxResourceSizeBytes,
+        allowExecutable: resolved.resources.allowExecutable,
       });
 
       // 资产联动钩子（可选注入）——与 service 模式 gateway/server.ts:resolveSkillCore

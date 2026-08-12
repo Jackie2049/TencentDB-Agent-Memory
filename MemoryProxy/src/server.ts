@@ -77,16 +77,17 @@ export function createApp(config: ProxyConfig): Hono {
 
   // Whoami: resolve API key → key ID (plain text, easy to use with curl)
   app.get("/whoami", (c) => {
-    // Support: Authorization header (Bearer), x-api-key header, or ?key= query param
+    // Keys must come via headers only (Bearer / x-api-key). Query params were
+    // removed: keys in URLs leak into access logs, browser history and proxy
+    // logs — a well-known anti-pattern.
     const authHeader = c.req.header("authorization") ?? c.req.header("Authorization") ?? "";
     const bearerToken = extractBearerToken(authHeader);
     const xApiKey = c.req.header("x-api-key") ?? "";
-    const queryKey = c.req.query("key") ?? "";
 
-    const apiKey = bearerToken || xApiKey || queryKey;
+    const apiKey = bearerToken || xApiKey;
 
     if (!apiKey) {
-      return c.text("Error: No API key provided. Use ?key=YOUR_KEY\n", 400);
+      return c.text("Error: No API key provided. Use Authorization: Bearer <key> or x-api-key header.\n", 400);
     }
 
     const keyId = apiKeyToKeyId(apiKey);

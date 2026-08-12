@@ -390,8 +390,15 @@ export function formatExtractionPrompt(params: {
   newMessages: ConversationMessage[];
   backgroundMessages?: ConversationMessage[];
   previousSceneName?: string;
+  /**
+   * 用户显示名（可选）。注入后提取句式中的 [姓名] 一律使用该名字原文；
+   * 未注入时明确要求模型使用通用「用户」——绝不从消息文本猜测/抄写、
+   * 不用第一人称、不编造职业等标签（上游 #936：同一用户的记忆会带
+   * 占位符/职业标签/第一人称/拼错变体等不一致署名）。
+   */
+  userDisplayName?: string;
 }): string {
-  const { newMessages, backgroundMessages = [], previousSceneName = "无" } = params;
+  const { newMessages, backgroundMessages = [], previousSceneName = "无", userDisplayName } = params;
 
   const bgText = backgroundMessages.length > 0
     ? backgroundMessages
@@ -403,7 +410,13 @@ export function formatExtractionPrompt(params: {
     .map((m) => `[${m.id}] [${m.role}] [${new Date(m.timestamp).toISOString()}]: ${m.content}`)
     .join("\n\n");
 
+  const userIdentityLine = userDisplayName
+    ? `**用户身份**：本会话用户显示名为「${userDisplayName}」。所有"用户（[姓名]）"句式中的 [姓名] 一律使用该名字**原文**，禁止改动、缩写或拼写变形。`
+    : `**用户身份**：未提供用户显示名。所有"用户（[姓名]）"句式一律写作"用户"，**禁止**从消息文本中猜测/抄写姓名、禁止使用第一人称"我"、禁止编造职业等身份标签。`;
+
   return `**输出语言**：根据下方"待提取的新消息"中 user 发言的主导语言书写 \`scene_name\` 和 memory \`content\`。
+
+${userIdentityLine}
 
 【上一个情境】：${previousSceneName}
 

@@ -396,14 +396,17 @@ async function callLlmExtraction(params: {
   llmRunner?: LLMRunner;
   /** langfuse 上报身份四元组（team/user/agent/session）。 */
   traceContext?: TraceContext;
+  /** 用户显示名（可选，上游 #936）。有值 → 提取句式 [姓名] 用原文；无值 → 模型用通用「用户」。 */
+  userDisplayName?: string;
 }): Promise<SceneSegment[]> {
-  const { newMessages, backgroundMessages, previousSceneName, config, logger, model, promptMode = "chat", llmRunner, traceContext } = params;
+  const { newMessages, backgroundMessages, previousSceneName, config, logger, model, promptMode = "chat", llmRunner, traceContext, userDisplayName } = params;
 
   const systemPrompt = getExtractMemoriesSystemPrompt(promptMode);
   const userPrompt = formatExtractionPrompt({
     newMessages,
     backgroundMessages,
     previousSceneName,
+    userDisplayName,
   });
 
   // [l1-debug] ENTRY — what are we about to ask the LLM to extract?

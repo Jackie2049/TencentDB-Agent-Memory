@@ -365,8 +365,14 @@ export class LocalEmbeddingService implements EmbeddingService {
 /** Max texts per batch (OpenAI limit is 2048, we use a safe value) */
 const MAX_BATCH_SIZE = 256;
 
-/** Max retries for API calls */
-const MAX_RETRIES = 0;
+/**
+ * Max retries for API calls.
+ * 上游 #927：此前 MAX_RETRIES=0 把重试脚手架整个禁用——单次超时（AbortError）
+ * 直接导致该消息降级为 metadata-only 写入（无 vector），且响应仍 code:0，
+ * 调用方无法察觉语义检索静默劣化。启用 2 次有界重试（指数退避 500ms/1000ms）：
+ * 至多 3 次尝试、额外最坏 ~1.5s，远小于单次 10s 超时预算。
+ */
+const MAX_RETRIES = 2;
 /** Default timeout per API call in milliseconds */
 const DEFAULT_API_TIMEOUT_MS = 10_000;
 

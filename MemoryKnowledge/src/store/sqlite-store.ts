@@ -170,6 +170,9 @@ export class SqliteKnowledgeStore implements IKnowledgeStore {
     const conditions: SQL[] = [
       eq(knowledgeCodeGraph.serviceId, serviceId),
       eq(knowledgeCodeGraph.teamId, teamId),
+      // 软删行不进列表（与 listSyncedCodeGraphs 的 isNull(deletedAt) 一致；
+      // 当前硬删路径下无行为变化，但 schema 明确是软删语义）。
+      isNull(knowledgeCodeGraph.deletedAt),
     ];
     if (opts?.syncStatus) {
       conditions.push(eq(knowledgeCodeGraph.status, opts.syncStatus));
@@ -362,6 +365,8 @@ export class SqliteKnowledgeStore implements IKnowledgeStore {
     const conditions: SQL[] = [
       eq(knowledgeWiki.serviceId, serviceId),
       eq(knowledgeWiki.teamId, teamId),
+      // 软删行不进列表（与 listSyncedWikis 的 isNull(deletedAt) 一致）。
+      isNull(knowledgeWiki.deletedAt),
     ];
     if (opts?.syncStatus) {
       conditions.push(eq(knowledgeWiki.status, opts.syncStatus));

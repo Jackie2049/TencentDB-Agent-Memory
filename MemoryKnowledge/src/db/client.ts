@@ -163,6 +163,9 @@ export function migrate(_db: Db, raw: Database.Database): void {
   addColumnIfMissing(raw, "knowledge_code_graph_audit", "service_id", "TEXT");
 }
 
+/** 校验 SQL 标识符（表名/列名），拒绝任意字符串插值进 SQL。 */
+const SQL_IDENTIFIER_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
 /** Add a column to a table if it doesn't already exist. SQLite-safe. */
 function addColumnIfMissing(
   raw: Database.Database,
@@ -170,6 +173,11 @@ function addColumnIfMissing(
   column: string,
   type: string,
 ): void {
+  // table/column 直接插值进 pragma 与 ALTER TABLE；目前调用方都是硬编码
+  // 字面量，但一旦有用户输入流经这里就是 SQL 注入——先校验标识符再拼接。
+  if (!SQL_IDENTIFIER_RE.test(table) || !SQL_IDENTIFIER_RE.test(column)) {
+    throw new Error(`addColumnIfMissing: invalid SQL identifier (table=${table}, column=${column})`);
+  }
   const cols = raw.pragma(`table_info(${table})`) as Array<{ name: string }>;
   if (!cols.some((c) => c.name === column)) {
     raw.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type};`);

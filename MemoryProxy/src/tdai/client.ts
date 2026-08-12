@@ -272,7 +272,7 @@ export class TdaiClient {
     try {
       const headers: Record<string, string> = {
         "Content-Type": "application/json",
-        "Authorization": `Bearer ${this.config.apiKey || "local-proxy"}`,
+        "Authorization": `Bearer ${this.config.apiKey}`,
         "x-tdai-service-id": this.config.serviceId || "default",
         "x-tdai-team-id": ctx.teamId,
         "x-tdai-user-id": ctx.userId,
@@ -328,7 +328,7 @@ export class TdaiClient {
         signal: controller.signal,
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${this.config.apiKey || "local-proxy"}`,
+          Authorization: `Bearer ${this.config.apiKey}`,
           "x-tdai-service-id": this.config.serviceId || "default",
           // Layer 3 用户鉴权：tdai v3 meta 路由要求此 header 才能通过，否则
           // 401 missing_user_key。Proxy 侧的当前请求发起者 user_key 直接用作

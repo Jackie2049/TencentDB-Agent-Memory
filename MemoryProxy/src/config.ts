@@ -103,7 +103,7 @@ export const DEFAULT_CONFIG: ProxyConfig = {
   tdai: {
     enabled: false,
     endpoint: "",
-    apiKey: "local-proxy",
+    apiKey: "",
     serviceId: "default",
     memory: {
       enabled: false,

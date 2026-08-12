@@ -302,7 +302,7 @@ export function createMemoryBridgeHandler(
 
     const upstreamUrl = `${config.coreSkill.endpoint.replace(/\/$/, "")}/v3/${sub}`;
     const upstreamToken =
-      config.tdai?.apiKey || config.coreSkill.serviceToken || "local-proxy";
+      config.tdai?.apiKey || config.coreSkill.serviceToken || "";
     const upstreamServiceId =
       ids.space_id || config.tdai?.serviceId || config.coreSkill.serviceId;
     const headers: Record<string, string> = {

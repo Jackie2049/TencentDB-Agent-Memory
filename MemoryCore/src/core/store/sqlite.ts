@@ -2597,10 +2597,13 @@ export class VectorStore implements IMemoryStore {
     if (this.degraded) return 0;
 
     try {
-      // First get all record_ids for the session
+      // First get all record_ids for the session.
+      // 必须带上 team_id / task_id：rowMatchesIsolation 会对 filter 里出现的
+      // 每个字段做 === 匹配——缺列 = undefined，filter 里一旦有 teamId/taskId
+      // 就全部不匹配 → deleted=0（上游 #871 根因）。
       const rows = this.db.prepare(
-        "SELECT record_id, session_key, session_id, user_id, agent_id FROM l0_conversations WHERE session_key = ? OR session_id = ?"
-      ).all(sessionId, sessionId) as Array<{ record_id: string; session_key: string; session_id: string; user_id: string; agent_id: string }>;
+        "SELECT record_id, session_key, session_id, user_id, agent_id, team_id, task_id FROM l0_conversations WHERE session_key = ? OR session_id = ?"
+      ).all(sessionId, sessionId) as Array<{ record_id: string; session_key: string; session_id: string; user_id: string; agent_id: string; team_id: string; task_id: string }>;
 
       if (rows.length === 0) return 0;
 

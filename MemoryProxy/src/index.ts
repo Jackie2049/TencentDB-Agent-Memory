@@ -36,6 +36,16 @@ initLogger({
 // Enable extension debug logging if log.level === "debug"
 setExtensionDebug(config.log.level === "debug");
 
+// ── Admin endpoint security warning ─────────────────────────────────────────
+// admin.apiKey 为空 = admin 端点（instance-destroy / rate-limits 等）公开可访问。
+// config.ts 注释承诺了"启动时告警"，此前并未实现 —— 这里补上（大声、可见）。
+if (!config.admin.apiKey) {
+  log.warn("admin.auth.disabled", {
+    hint: "admin.apiKey is empty — admin endpoints (instance-destroy, rate-limits) are PUBLIC. "
+      + "Set TDAI_PROXY_ADMIN_API_KEY or admin.apiKey in the yaml.",
+  });
+}
+
 // ── Initialize ClickHouse writer ─────────────────────────────────────────────
 initClickHouse(config.clickhouse);
 

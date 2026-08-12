@@ -358,8 +358,15 @@ async function forwardWithRetry(
     pipe.forwardDone(upstreamResp.status);
   }
 
-  const shouldRetry = target.retryTarget &&
-    (forwardFailed || (upstreamResp && upstreamResp.status >= 400 && upstreamResp.status < 500));
+  // 只对瞬时错误触发 failover 重试（RFC 9110 §9.2.2 重试语义）：
+  //   网络失败/超时、429（限流，稍后可能成功）、5xx（服务端瞬时故障）
+  // 其余 4xx（400/401/403/404）是确定性客户端错误——同一请求在备选上游
+  // 会以相同方式失败，重试只浪费配额与延迟。
+  const retriableStatus = upstreamResp !== undefined && (
+    upstreamResp.status === 429 ||
+    (upstreamResp.status >= 500 && upstreamResp.status < 600)
+  );
+  const shouldRetry = target.retryTarget && (forwardFailed || retriableStatus);
 
   if (shouldRetry && target.retryTarget) {
     const reason = forwardFailed ? "timeout/error" : `${upstreamResp!.status}`;

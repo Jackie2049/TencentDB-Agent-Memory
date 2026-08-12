@@ -10,7 +10,7 @@
 
 import { Hono } from "hono";
 import type { AutoSyncScheduler, AutoSyncConfig } from "../store/auto-sync-scheduler.js";
-import { wrapOk } from "../api-helpers.js";
+import { wrapOk, wrapError, isValidIdSegment, SERVICE_ID_HEADER } from "../api-helpers.js";
 
 export interface AutoSyncRouteDeps {
   scheduler: AutoSyncScheduler;
@@ -21,8 +21,18 @@ export function createAutoSyncRoutes(deps: AutoSyncRouteDeps) {
   const app = new Hono();
   const { scheduler, config } = deps;
 
+  // 与其他业务路由一致：租户身份取自 x-tdai-service-id（自报，内网信任）。
+  const requireServiceId = (c: { req: { header: (name: string) => string | undefined } }): string | null => {
+    const serviceId = c.req.header(SERVICE_ID_HEADER);
+    if (serviceId === undefined || !isValidIdSegment(serviceId)) return null;
+    return serviceId;
+  };
+
   // GET /auto-sync/status — 查看调度器运行状态 + 配置
   app.get("/auto-sync/status", (c) => {
+    if (!requireServiceId(c)) {
+      return c.json(wrapError(400, `${SERVICE_ID_HEADER} header is required`), 400);
+    }
     const status = scheduler.getStatus();
     return c.json(wrapOk({
       ...status,
@@ -36,6 +46,9 @@ export function createAutoSyncRoutes(deps: AutoSyncRouteDeps) {
 
   // POST /auto-sync/trigger — 手动触发一轮扫描（fire-and-forget）
   app.post("/auto-sync/trigger", (c) => {
+    if (!requireServiceId(c)) {
+      return c.json(wrapError(400, `${SERVICE_ID_HEADER} header is required`), 400);
+    }
     if (!config.enabled) {
       return c.json(wrapOk({ triggered: false, reason: "auto-sync is disabled by KNOWLEDGE_AUTO_SYNC_ENABLED" }));
     }

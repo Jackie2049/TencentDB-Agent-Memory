@@ -78,6 +78,9 @@ export async function verifyUserKey(userKey: string, serviceId: string): Promise
       headers: {
         "content-type": "application/json",
         "x-tdai-service-id": serviceId,
+        // 网关开启 Bearer 门禁（如 MEMORY_CORE_GATEWAY_API_KEY）时必须带
+        // Authorization，否则 verify 调用会被网关拒绝（部署 2a 发现）。
+        ...(config.apiKey ? { authorization: `Bearer ${config.apiKey}` } : {}),
       },
       body: JSON.stringify({ user_key: userKey }),
     };

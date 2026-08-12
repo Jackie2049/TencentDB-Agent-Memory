@@ -585,7 +585,13 @@ export class TcvdbMemoryStore implements IMemoryStore {
       await this._ensureInit();
       if (this.degraded) return 0;
 
-      const docs = records.map((record) => {
+      // Batch-encode BM25 sparse vectors once instead of per-record inside the
+      // map loop (single encodeTexts call amortizes tokenizer/encoder overhead).
+      const allSparse = this.bm25Encoder
+        ? this.bm25Encoder.encodeTexts(records.map((r) => r.content))
+        : [];
+
+      const docs = records.map((record, i) => {
         const tsStr = record.timestamps[0] ?? "";
         const tsStart = record.timestamps.length > 0
           ? record.timestamps.reduce((a, b) => (a < b ? a : b)) : tsStr;
@@ -615,11 +621,9 @@ export class TcvdbMemoryStore implements IMemoryStore {
         };
         if (!this.embeddingEnabled) doc.vector = [1];
 
-        if (this.bm25Encoder) {
-          const sparse = this.bm25Encoder.encodeTexts([record.content]);
-          if (sparse.length > 0 && sparse[0].length > 0) {
-            doc.sparse_vector = sparse[0];
-          }
+        const sparse = allSparse[i];
+        if (sparse && sparse.length > 0) {
+          doc.sparse_vector = sparse;
         }
         return doc;
       });
@@ -992,7 +996,13 @@ export class TcvdbMemoryStore implements IMemoryStore {
       await this._ensureInit();
       if (this.degraded) return 0;
 
-      const docs = records.map((record) => {
+      // Batch-encode BM25 sparse vectors once instead of per-record inside the
+      // map loop (single encodeTexts call amortizes tokenizer/encoder overhead).
+      const allSparse = this.bm25Encoder
+        ? this.bm25Encoder.encodeTexts(records.map((r) => r.messageText))
+        : [];
+
+      const docs = records.map((record, i) => {
         const doc: Record<string, unknown> = {
           id: record.id,
           message_text: record.messageText,
@@ -1008,11 +1018,9 @@ export class TcvdbMemoryStore implements IMemoryStore {
         };
         if (!this.embeddingEnabled) doc.vector = [1];
 
-        if (this.bm25Encoder) {
-          const sparse = this.bm25Encoder.encodeTexts([record.messageText]);
-          if (sparse.length > 0 && sparse[0].length > 0) {
-            doc.sparse_vector = sparse[0];
-          }
+        const sparse = allSparse[i];
+        if (sparse && sparse.length > 0) {
+          doc.sparse_vector = sparse;
         }
         return doc;
       });

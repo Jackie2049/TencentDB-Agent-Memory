@@ -63,13 +63,11 @@ export function accessLog(): MiddlewareHandler {
       const logExtra: Record<string, unknown> = { status, ...fields };
 
       try {
-        const respText = await c.res.text();
+        // clone 后再读：原 c.res 的 body/headers/encoding 不受影响，
+        // 避免手写重建 Response 时丢失 content-encoding 等 header 语义。
+        const clone = c.res.clone();
+        const respText = await clone.text();
         logExtra.responseBody = truncate(respText, MAX_BODY_LOG);
-        // 重建 response（text() 消费了 body）
-        c.res = new Response(respText, {
-          status: c.res.status,
-          headers: c.res.headers,
-        });
       } catch {
         // response body 读不了就算了
       }

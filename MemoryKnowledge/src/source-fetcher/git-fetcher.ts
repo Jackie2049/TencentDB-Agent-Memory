@@ -11,7 +11,10 @@
  */
 
 import simpleGit, { CleanOptions, ResetMode } from "simple-git";
+import { createLogger } from "../logger.js";
 import type { ISourceFetcher, FetchResult, SourceType } from "./types.js";
+
+const log = createLogger("git-fetcher");
 
 /**
  * 内网 / 环回 / link-local 地址黑名单（标准网段）：
@@ -52,6 +55,14 @@ export class GitSourceFetcher implements ISourceFetcher {
 
   constructor(opts?: GitSourceFetcherOptions) {
     this.ssrfCheck = opts?.ssrfCheck ?? ssrfCheckEnabledFromEnv();
+    // KNOWLEDGE_SSRF_CHECK=off 是生产脚枪：关闭私网黑名单后 git repo_url
+    // 可以指向内网/环回地址。默认是开的，但一旦被误配必须大声可见。
+    if (!this.ssrfCheck) {
+      log.warn(
+        "SSRF private-address check is DISABLED (KNOWLEDGE_SSRF_CHECK=off) — " +
+          "git repo_url may reach private/loopback hosts",
+      );
+    }
   }
 
   validate(sourceUrl: string): void {

@@ -226,6 +226,8 @@ export interface V2RouterDeps {
   getEmbedding: () => EmbeddingService | undefined;
   /** Get the default StorageAdapter (standalone fallback). */
   getStorage: () => StorageAdapter | undefined;
+  /** recall.scoreThreshold —— /v2 搜索的分数下限（上游 #902）。 */
+  scoreThreshold?: number;
   logger: Logger;
 
   /**
@@ -905,6 +907,7 @@ async function handleConversationSearch(body: unknown, auth: V2AuthContext, requ
     limit,
     sessionKey: session_id,
     filter: searchFilter,
+    scoreThreshold: deps.scoreThreshold,
     vectorStore: deps.getStore(),
     embeddingService: deps.getEmbedding(),
     logger: deps.logger,
@@ -1162,6 +1165,7 @@ async function handleAtomicSearch(body: unknown, auth: V2AuthContext, requestId:
   const result = await executeMemorySearch({
     query, limit, type,
     filter: searchFilter,
+    scoreThreshold: deps.scoreThreshold,
     vectorStore: deps.getStore(),
     embeddingService: deps.getEmbedding(),
     logger: deps.logger,
